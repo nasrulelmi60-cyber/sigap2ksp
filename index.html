@@ -1928,6 +1928,12 @@
                 <button type="button" id="btnTambahAlumniAdmin" class="btn btn-emerald-solid btn-sm" style="display:none;" onclick="openAlumniModal()">
                   + Tambah Data Alumni
                 </button>
+                <button type="button" class="btn btn-sky btn-sm" onclick="downloadTemplateAlumni()">Template Alumni</button>
+                <label class="btn btn-amber btn-sm" style="cursor:pointer;">
+                  Import Excel/CSV Alumni
+                  <input type="file" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleAlumniUpload(event)" />
+                </label>
+                <button type="button" class="btn btn-outline btn-sm" onclick="openBulkPasteModal('alumni')">Paste Massal</button>
                 <button type="button" class="btn btn-sky btn-sm" onclick="exportAlumniExcel()">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                   Export Excel
@@ -1984,6 +1990,12 @@
                 <button type="button" id="btnTambahGtkAdmin" class="btn btn-emerald-solid btn-sm" style="display:none;" onclick="openGtkModal()">
                   + Tambah GTK
                 </button>
+                <button type="button" class="btn btn-sky btn-sm" onclick="downloadTemplateGtk()">Template GTK</button>
+                <label class="btn btn-amber btn-sm" style="cursor:pointer;">
+                  Import Excel/CSV GTK
+                  <input type="file" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleGtkUpload(event)" />
+                </label>
+                <button type="button" class="btn btn-outline btn-sm" onclick="openBulkPasteModal('gtk')">Paste Massal</button>
                 <button type="button" class="btn btn-sky btn-sm" onclick="exportGtkExcel()">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                   Export Excel
@@ -2573,11 +2585,31 @@
     </div>
   </div>
 
+  <!-- MODAL INPUT MASSAL (PASTE EXCEL/CSV) -->
+  <div class="modal-backdrop" id="modalBulkPaste">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 id="modalBulkPasteTitle">Input Massal (Copy-Paste dari Excel)</h3>
+        <button type="button" class="modal-close" onclick="closeModal('modalBulkPaste')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="bulkPasteTarget" value="gtk" />
+        <p id="bulkPasteHint" style="font-size:12.5px; color:var(--text-secondary); margin-bottom:10px;"></p>
+        <textarea id="bulkPasteArea" class="textarea-control" rows="10" style="width:100%; font-family:monospace;" placeholder="Tempelkan baris data dari Excel / Google Sheets di sini..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modalBulkPaste')">Batal</button>
+        <button type="button" class="btn btn-emerald-solid" onclick="processBulkPaste()">Proses &amp; Simpan Massal</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST CONTAINER -->
   <div class="toast-container" id="toastContainer"></div>
 
   <script>
-    const STORAGE_KEY = 'sigap_smpn2_kualasimpang_v2';
+    const STORAGE_KEY = 'sigap_smpn2_kualasimpang_v3';
+    const LEGACY_STORAGE_KEY = 'sigap_smpn2_kualasimpang_v2';
     const ADMIN_SECRET = 'jagadata';
 
     const DEFAULT_LOGO_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
@@ -4665,8 +4697,168 @@
     window.addEventListener('DOMContentLoaded', () => {
       refreshAllViews();
     });
+  
+    // =========================================================================
+    // V3 BULK IMPORT (EXCEL/CSV & PASTE MASSAL) FOR GTK & ALUMNI
+    // =========================================================================
+    function normalizeJk(val) {
+      return String(val || '').trim().toUpperCase().startsWith('P') ? 'P' : 'L';
+    }
+
+    function downloadTemplateGtk() {
+      if (typeof XLSX === 'undefined') return showToast('Library Excel belum siap.', 'error');
+      const rows = [{
+        Nama: 'Nama Guru, S.Pd',
+        NIP: '198501012010011001',
+        JK: 'L',
+        'Jenis PTK': 'Guru',
+        Status: 'PNS',
+        Mapel: 'Matematika'
+      }];
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Template GTK');
+      XLSX.writeFile(wb, 'Template_Import_GTK_SIGAP_v3.xlsx');
+    }
+
+    function appendGtkRows(rows) {
+      let count = 0;
+      rows.forEach((r, idx) => {
+        const nama = String(r['Nama'] || r['Nama Lengkap'] || r['nama'] || '').trim();
+        if (!nama) return;
+        const jenisRaw = String(r['Jenis PTK'] || r['Jenis'] || 'Guru').trim();
+        const jenis = jenisRaw.toLowerCase().includes('tendik') || jenisRaw.toLowerCase().includes('kependidikan')
+          ? 'Tenaga Kependidikan' : 'Guru';
+
+        appState.gtk.push({
+          id: 'G' + Date.now() + '_' + idx + '_' + Math.floor(Math.random() * 1000),
+          nama,
+          nip: String(r['NIP'] || r['NUPTK'] || r['nip'] || '').trim(),
+          jk: normalizeJk(r['JK'] || r['L/P'] || r['jk']),
+          jenis,
+          status: String(r['Status'] || r['Status Kepegawaian'] || 'PNS').trim() || 'PNS',
+          mapel: String(r['Mapel'] || r['Mata Pelajaran'] || r['Tugas'] || '').trim()
+        });
+        count++;
+      });
+      return count;
+    }
+
+    function handleGtkUpload(event) {
+      const file = event.target.files[0];
+      if (!file || typeof XLSX === 'undefined') return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+        const imported = appendGtkRows(rows);
+        saveToLocalStorage();
+        renderGtkTable();
+        showToast(`${imported} data GTK berhasil diimpor!`, 'success');
+        event.target.value = '';
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function downloadTemplateAlumni() {
+      if (typeof XLSX === 'undefined') return showToast('Library Excel belum siap.', 'error');
+      const sample = {
+        NISN: '0098877602',
+        Nama: 'Contoh Alumni',
+        JK: 'P',
+        'Tahun Lulus': '2026',
+        'No Ijazah': 'DN-06/D-SMP/2026/0001',
+        'Melanjutkan Ke': 'SMAN 1 Kualasimpang'
+      };
+      if (typeof MAPEL_IJAZAH !== 'undefined') {
+        MAPEL_IJAZAH.forEach((m, i) => { sample[`Mapel_${i + 1}`] = 85; });
+      }
+      const ws = XLSX.utils.json_to_sheet([sample]);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Template Alumni');
+      XLSX.writeFile(wb, 'Template_Import_Alumni_SIGAP_v3.xlsx');
+    }
+
+    function appendAlumniRows(rows) {
+      let count = 0;
+      rows.forEach((r, idx) => {
+        const nama = String(r['Nama'] || r['Nama Lengkap'] || r['nama'] || '').trim();
+        if (!nama) return;
+        const nilaiObj = {};
+        if (typeof MAPEL_IJAZAH !== 'undefined') {
+          MAPEL_IJAZAH.forEach((mapel, i) => {
+            const raw = r[mapel] ?? r[`Mapel_${i + 1}`] ?? r[`M${i + 1}`];
+            const num = parseFloat(raw);
+            if (!isNaN(num)) nilaiObj[mapel] = num;
+          });
+        }
+
+        appState.alumni.push({
+          id: 'AL' + Date.now() + '_' + idx + '_' + Math.floor(Math.random() * 1000),
+          nisn: String(r['NISN'] || r['nisn'] || '').trim(),
+          nama,
+          jk: normalizeJk(r['JK'] || r['L/P'] || r['jk']),
+          tahunLulus: String(r['Tahun Lulus'] || r['Tahun'] || '2026').trim(),
+          noIjazah: String(r['No Ijazah'] || r['No. Seri Ijazah'] || '').trim(),
+          lanjut: String(r['Melanjutkan Ke'] || r['Lanjut'] || '').trim(),
+          nilai: nilaiObj
+        });
+        count++;
+      });
+      return count;
+    }
+
+    function handleAlumniUpload(event) {
+      const file = event.target.files[0];
+      if (!file || typeof XLSX === 'undefined') return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+        const imported = appendAlumniRows(rows);
+        saveToLocalStorage();
+        renderAlumniTable();
+        showToast(`${imported} data alumni berhasil diimpor!`, 'success');
+        event.target.value = '';
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function openBulkPasteModal(target) {
+      document.getElementById('bulkPasteTarget').value = target;
+      document.getElementById('bulkPasteArea').value = '';
+      if (target === 'gtk') {
+        document.getElementById('modalBulkPasteTitle').textContent = 'Paste Massal Data GTK';
+        document.getElementById('bulkPasteHint').textContent = 'Format per baris (pisahkan dengan TAB dari Excel atau koma): Nama | NIP | JK (L/P) | Jenis PTK | Status | Mapel';
+      } else {
+        document.getElementById('modalBulkPasteTitle').textContent = 'Paste Massal Data Alumni';
+        document.getElementById('bulkPasteHint').textContent = 'Format per baris (pisahkan dengan TAB dari Excel atau koma): NISN | Nama | JK (L/P) | Tahun Lulus | No Ijazah | Melanjutkan Ke';
+      }
+      openModal('modalBulkPaste');
+    }
+
+    function processBulkPaste() {
+      const target = document.getElementById('bulkPasteTarget').value;
+      const raw = document.getElementById('bulkPasteArea').value.trim();
+      if (!raw) return showToast('Tempelkan minimal 1 baris data.', 'warning');
+
+      const lines = raw.split(/\r?\n/).filter(l => l.trim());
+      const rows = lines.map(line => {
+        const cols = line.includes('\t') ? line.split('\t') : line.split(',');
+        const c = cols.map(x => x.trim());
+        if (target === 'gtk') {
+          return { Nama: c[0], NIP: c[1], JK: c[2], 'Jenis PTK': c[3], Status: c[4], Mapel: c[5] };
+        }
+        return { NISN: c[0], Nama: c[1], JK: c[2], 'Tahun Lulus': c[3], 'No Ijazah': c[4], 'Melanjutkan Ke': c[5] };
+      });
+
+      const count = target === 'gtk' ? appendGtkRows(rows) : appendAlumniRows(rows);
+      saveToLocalStorage();
+      if (target === 'gtk') renderGtkTable(); else renderAlumniTable();
+      closeModal('modalBulkPaste');
+      showToast(`${count} data ${target.toUpperCase()} berhasil ditambahkan!`, 'success');
+    }
+
   </script>
 </body>
 </html>
-SIGAP_V3.html
-Menampilkan SIGAP_V3.html.
